@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Calendário — PostManager</title>
+  <link rel="stylesheet" href="assets/css/main.css"/>
+  <link rel="stylesheet" href="assets/css/client.css"/>
+</head>
+<body class="client-layout">
+
+<header class="client-topbar">
+  <div class="client-topbar-left">
+    <button class="back-btn" onclick="location.href='preview-dashboard.html'">← Dashboard</button>
+    <div class="client-topbar-name-wrap">
+      <div class="client-topbar-dot" id="clientDot"></div>
+      <span class="client-topbar-name" id="clientName">…</span>
+    </div>
+  </div>
+  <div class="client-topbar-right">
+    <button class="btn btn-primary btn-sm" id="btnAddToday">+ Post hoje</button>
+  </div>
+</header>
+
+<div class="client-body">
+  <div class="month-nav-bar">
+    <div class="month-nav-center">
+      <button class="month-nav-btn" id="btnPrev">‹</button>
+      <span class="month-title" id="monthTitle">…</span>
+      <button class="month-nav-btn" id="btnNext">›</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <button class="month-today-btn" id="btnThisMonth">Mês atual</button>
+      <div class="month-pills">
+        <span class="mpill mpill-published" id="mpU">—</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="month-grid">
+    <div class="month-grid-header">
+      <div class="mgh-cell">Dom</div><div class="mgh-cell">Seg</div>
+      <div class="mgh-cell">Ter</div><div class="mgh-cell">Qua</div>
+      <div class="mgh-cell">Qui</div><div class="mgh-cell">Sex</div>
+      <div class="mgh-cell">Sáb</div>
+    </div>
+    <div class="month-grid-body" id="calBody"></div>
+  </div>
+</div>
+
+<!-- Day Modal -->
+<div class="modal-overlay" id="modalDay">
+  <div class="modal modal-day">
+    <div class="modal-header">
+      <div>
+        <h3 class="modal-title" id="dayTitle">—</h3>
+        <p class="day-modal-sub" id="dayModalSub"></p>
+      </div>
+      <button class="modal-close" id="btnCloseDay">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="dayHolAlert" class="day-holiday-alert" style="display:none"></div>
+      <div class="section-label">Postagens</div>
+      <div class="modal-posts-list" id="dayPosts"></div>
+      <button class="modal-add-post" id="btnAddPost">+ Adicionar Postagem</button>
+      <div class="divider"></div>
+      <div class="section-label">Anotação</div>
+      <textarea class="modal-note" id="dayNote" placeholder="Observações, briefing, lembretes…" rows="3"></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" id="btnCancelDay">Fechar</button>
+      <button class="btn btn-primary" id="btnSaveDay">💾 Salvar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script>
+const ML=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const DL=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+
+// ── Client from URL ───────────────────────
+const CLIENTS=[
+  {id:1,name:'Padaria Bella Vista',color:'#6366f1'},
+  {id:2,name:'Clínica Saúde Total',color:'#10b981'},
+  {id:3,name:'Academia FitLife',color:'#ec4899'},
+  {id:4,name:'Restaurante Solar',color:'#f59e0b'},
+];
+const urlCid = parseInt(new URLSearchParams(location.search).get('id'))||1;
+const cur    = CLIENTS.find(c=>c.id===urlCid)||CLIENTS[0];
+document.getElementById('clientName').textContent = cur.name;
+document.getElementById('clientDot').style.background = cur.color;
+document.getElementById('dayModalSub').textContent = cur.name;
+document.title = cur.name+' — PostManager';
+
+// ── Shared localStorage (same key as dashboard) ──
+const LS_KEY   = 'pm_posts';
+const LS_NOTES = 'pm_notes';
+function loadPosts(){ try{ return JSON.parse(localStorage.getItem(LS_KEY))||{}; }catch(e){ return {}; } }
+function savePosts(p){ localStorage.setItem(LS_KEY,JSON.stringify(p)); }
+function loadNotes(){ try{ return JSON.parse(localStorage.getItem(LS_NOTES))||{}; }catch(e){ return {}; } }
+function saveNotes(n){ localStorage.setItem(LS_NOTES,JSON.stringify(n)); }
+
+// Get posts filtered for current client, keyed by date
+function getMyPosts(){
+  const all=loadPosts(), out={};
+  Object.entries(all).forEach(([ds,arr])=>{
+    const mine=arr.filter(p=>p.client_id===cur.id);
+    if(mine.length) out[ds]=mine;
+  });
+  return out;
+}
+function setDayPosts(ds, ps){
+  const all=loadPosts();
+  all[ds]=(all[ds]||[]).filter(p=>p.client_id!==cur.id);
+  all[ds]=[...all[ds], ...ps.map(p=>({...p,client_id:cur.id,date:ds}))];
+  if(!all[ds].length) delete all[ds];
+  savePosts(all);
+}
+function getNote(ds){ return loadNotes()[`${cur.id}_${ds}`]||''; }
+function setNote(ds,t){ const n=loadNotes(); n[`${cur.id}_${ds}`]=t; saveNotes(n); }
+
+const HOLS={
+  '2026-02-16':'Carnaval','2026-04-03':'Sexta Santa','2026-04-05':'Páscoa',
+  '2026-04-21':'Tiradentes','2026-05-01':'Dia do Trabalho',
+  '2026-06-04':'Corpus Christi','2026-09-07':'Independência',
+  '2026-10-12':'N. Sra. Aparecida','2026-11-02':'Finados',
+  '2026-11-15':'Proclamação da República','2026-11-20':'Consciência Negra',
+  '2026-12-25':'Natal','2027-01-01':'Ano Novo',
+};
+
+let calY=new Date().getFullYear(), calM=new Date().getMonth(), openDs=null;
+
+function fmt(d){ const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),dd=String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${dd}`; }
+function toast(msg){ const el=document.getElementById('toast'); el.textContent=msg; el.classList.add('show'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('show'),2500); }
+function openModal(id){ document.getElementById(id).classList.add('open'); }
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+
+function renderCal(){
+  document.getElementById('monthTitle').textContent=`${ML[calM]} ${calY}`;
+  const myPosts=getMyPosts();
+  const all=Object.values(myPosts).flat();
+  const pu=all.length;
+  document.getElementById('mpU').textContent=`${pu} postagem${pu!==1?'ns':'m'} concluída${pu!==1?'s':''}`;
+
+  const todayStr=fmt(new Date());
+  const firstDay=new Date(calY,calM,1);
+  const lastDate=new Date(calY,calM+1,0).getDate();
+  const startDow=firstDay.getDay(); // 0=Sun
+
+  const cells=[];
+  // Prev month trailing days
+  for(let i=0;i<startDow;i++){
+    cells.push({d:new Date(calY,calM,1-(startDow-i)),other:true});
+  }
+  // Current month
+  for(let d=1;d<=lastDate;d++){
+    cells.push({d:new Date(calY,calM,d),other:false});
+  }
+  // Next month leading days
+  let t=1;
+  while(cells.length%7!==0) cells.push({d:new Date(calY,calM+1,t++),other:true});
+
+  const body=document.getElementById('calBody');
+  body.innerHTML=cells.map(({d,other})=>{
+    const ds=fmt(d);
+    const hol=HOLS[ds];
+    const ps=!other?(myPosts[ds]||[]):[];
+    const note=!other?getNote(ds):'';
+    const isT=ds===todayStr;
+    const vis=ps.slice(0,3), more=ps.length-3;
+    const chips=[
+      hol&&!other?`<div class="mc-holiday">🎉 ${hol}</div>`:'',
+      ...vis.map(p=>`<div class="mc-chip ${p.status}">${p.title||'Marcado'}</div>`),
+      more>0?`<div class="mc-more">+${more} mais</div>`:'',
+    ].filter(Boolean).join('');
+    return `<div class="month-cell ${other?'other-month':''} ${isT?'today':''} ${hol&&!other?'is-holiday':''}"${other?'':` data-ds="${ds}"`}>
+      <div class="mc-day">${d.getDate()}</div>
+      ${chips}
+      ${note?'<div class="mc-note-dot"></div>':''}
+    </div>`;
+  }).join('');
+
+  body.querySelectorAll('.month-cell:not(.other-month)').forEach(cell=>{
+    cell.addEventListener('click',()=>openDayModal(cell.dataset.ds));
+  });
+}
+
+function openDayModal(ds){
+  openDs=ds;
+  const d=new Date(ds+'T12:00:00');
+  document.getElementById('dayTitle').textContent=`${DL[d.getDay()]}, ${d.getDate()} de ${ML[d.getMonth()]}`;
+  const hol=HOLS[ds];
+  const alrt=document.getElementById('dayHolAlert');
+  if(hol){alrt.style.display='';alrt.textContent=`🎉 ${hol}`;}else alrt.style.display='none';
+  document.getElementById('dayNote').value=getNote(ds);
+  renderModalPosts();
+  openModal('modalDay');
+}
+
+function renderModalPosts(){
+  const ps=JSON.parse(JSON.stringify((getMyPosts()[openDs]||[])));
+  const list=document.getElementById('dayPosts');
+  list.innerHTML=ps.map((p,i)=>{
+    return `<div class="modal-post-row">
+      <input class="modal-post-title" value="${(p.title||'').replace(/"/g,'&quot;')}" placeholder="Título…" data-i="${i}"/>
+      <button class="modal-post-del" data-i="${i}">✕</button>
+    </div>`;
+  }).join('');
+  list._lp = ps;
+
+  list.querySelectorAll('.modal-post-title').forEach(inp=>{
+    inp.addEventListener('input',()=>{ if(list._lp[parseInt(inp.dataset.i)]) list._lp[parseInt(inp.dataset.i)].title=inp.value; });
+  });
+  list.querySelectorAll('.modal-post-del').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const i=parseInt(btn.dataset.i);
+      list._lp.splice(i,1);
+      setDayPosts(openDs,list._lp);
+      renderModalPosts();
+    });
+  });
+}
+
+function addPost(){
+  const all=loadPosts();
+  if(!all[openDs]) all[openDs]=[];
+  all[openDs].push({id:Date.now(),client_id:cur.id,date:openDs,title:'',status:'published'});
+  savePosts(all);
+  renderModalPosts();
+  setTimeout(()=>document.querySelector('#dayPosts .modal-post-row:last-child .modal-post-title')?.focus(),50);
+}
+
+function saveDay(){
+  const list=document.getElementById('dayPosts');
+  const lp=list._lp||[];
+  list.querySelectorAll('.modal-post-title').forEach((inp,i)=>{ if(lp[i]) lp[i].title=inp.value.trim(); });
+  setDayPosts(openDs, lp.filter(p=>p.title||p.status==='published'));
+  setNote(openDs, document.getElementById('dayNote').value.trim());
+  toast('💾 Salvo!');
+  closeModal('modalDay');
+  renderCal();
+}
+
+document.getElementById('btnPrev').addEventListener('click',()=>{ if(calM===0){calM=11;calY--;}else calM--; renderCal(); });
+document.getElementById('btnNext').addEventListener('click',()=>{ if(calM===11){calM=0;calY++;}else calM++; renderCal(); });
+document.getElementById('btnThisMonth').addEventListener('click',()=>{ calY=new Date().getFullYear(); calM=new Date().getMonth(); renderCal(); });
+document.getElementById('btnAddToday').addEventListener('click',()=>openDayModal(fmt(new Date())));
+document.getElementById('btnAddPost').addEventListener('click',addPost);
+document.getElementById('btnSaveDay').addEventListener('click',saveDay);
+document.getElementById('btnCloseDay').addEventListener('click',()=>closeModal('modalDay'));
+document.getElementById('btnCancelDay').addEventListener('click',()=>closeModal('modalDay'));
+document.querySelectorAll('.modal-overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o)o.classList.remove('open');}));
+
+renderCal();
+</script>
+</body>
+</html>

@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>PostManager — Dashboard</title>
+  <link rel="stylesheet" href="assets/css/main.css"/>
+  <link rel="stylesheet" href="assets/css/dashboard.css"/>
+</head>
+<body class="dashboard-layout">
+
+<header class="topbar">
+  <div class="topbar-brand">
+    <div class="topbar-logo">📅</div>
+    <div><span class="topbar-name">PostManager</span><span class="topbar-sub">Controle de Conteúdo</span></div>
+  </div>
+  <div class="topbar-right">
+    <button class="btn btn-primary" id="btnNewClient">+ Novo Cliente</button>
+  </div>
+</header>
+
+<div class="dashboard-body">
+  <div class="page-header">
+    <div><h1 class="page-title">Dashboard</h1><p class="page-subtitle" id="weekLabel"></p></div>
+  </div>
+  <div class="dashboard-content">
+    <div class="client-grid" id="clientGrid"></div>
+    <aside class="holiday-widget" id="holidayWidget"></aside>
+  </div>
+</div>
+
+<!-- Modal: Novo/Editar Cliente -->
+<div class="modal-overlay" id="modalClient">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 class="modal-title" id="clientModalTitle">Novo Cliente</h3>
+      <button class="modal-close" id="btnCloseClientModal">✕</button>
+    </div>
+    <div class="modal-body">
+      <!-- Photo upload -->
+      <div class="form-group">
+        <label class="form-label">Foto do Perfil</label>
+        <div class="photo-upload-row">
+          <div class="photo-upload-ring" id="photoRing" title="Clique para adicionar foto">
+            <img id="photoPreviewImg" style="display:none"/>
+            <div class="pur-hint" id="purHint"><span>📷</span>Adicionar foto</div>
+          </div>
+          <div class="photo-actions">
+            <button class="btn btn-secondary btn-sm" id="btnPickPhoto" type="button">Carregar imagem</button>
+            <button class="btn btn-sm" id="btnRemovePhoto" type="button" style="background:none;border:1px solid var(--border);color:var(--text-3)">Remover foto</button>
+          </div>
+        </div>
+        <input type="file" id="photoInput" accept="image/*" style="display:none"/>
+      </div>
+      <!-- Name -->
+      <div class="form-group">
+        <label class="form-label">Nome da Empresa</label>
+        <input class="input" id="clientNameInput" placeholder="Ex: Padaria Bella Vista"/>
+      </div>
+      <!-- Instagram -->
+      <div class="form-group">
+        <label class="form-label">Instagram <span style="color:var(--text-3);font-weight:400">(opcional — clique no nome para abrir)</span></label>
+        <div class="input-ig">
+          <span class="input-ig-prefix">@</span>
+          <input class="input" id="igInput" placeholder="usuario_instagram"/>
+        </div>
+      </div>
+      <!-- Sync URL -->
+      <div class="form-group">
+        <label class="form-label">URL de Sincronização (IDIB / IDECAN)</label>
+        <input class="input" id="clientSyncUrlInput" placeholder="Ex: https://concurso.idib.org.br/ ou https://concurso.idecan.org.br/"/>
+      </div>
+      <!-- Color -->
+      <div class="form-group">
+        <label class="form-label">Cor de Identificação</label>
+        <div class="color-picker" id="colorPicker">
+          <div class="color-swatch active" data-color="#6366f1" style="background:#6366f1"></div>
+          <div class="color-swatch" data-color="#ec4899" style="background:#ec4899"></div>
+          <div class="color-swatch" data-color="#f59e0b" style="background:#f59e0b"></div>
+          <div class="color-swatch" data-color="#10b981" style="background:#10b981"></div>
+          <div class="color-swatch" data-color="#3b82f6" style="background:#3b82f6"></div>
+          <div class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6"></div>
+          <div class="color-swatch" data-color="#ef4444" style="background:#ef4444"></div>
+          <div class="color-swatch" data-color="#14b8a6" style="background:#14b8a6"></div>
+          <div class="color-swatch" data-color="#f97316" style="background:#f97316"></div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" id="btnCancelClient">Cancelar</button>
+      <button class="btn btn-primary" id="btnSaveClient">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script>
+// ════════════════════════════════════
+//  SHARED STATE (localStorage)
+// ════════════════════════════════════
+const LS_KEY     = 'pm_posts';
+const LS_CLIENTS = 'pm_clients';
+const DS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const ML = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+
+const HOLS={
+  '2026-01-01':'Ano Novo','2026-02-16':'Carnaval','2026-02-17':'Carnaval',
+  '2026-04-03':'Sexta-feira Santa','2026-04-05':'Páscoa',
+  '2026-04-21':'Tiradentes','2026-05-01':'Dia do Trabalho',
+  '2026-06-04':'Corpus Christi',
+  '2026-09-07':'Independência do Brasil','2026-10-12':'Nossa Sra. Aparecida',
+  '2026-11-02':'Finados','2026-11-15':'Proclamação da República',
+  '2026-11-20':'Consciência Negra','2026-12-25':'Natal',
+  '2027-01-01':'Ano Novo','2027-02-08':'Carnaval',
+};
+
+function loadPosts(){ try{return JSON.parse(localStorage.getItem(LS_KEY))||{};}catch(e){return{};} }
+function savePosts(p){ localStorage.setItem(LS_KEY,JSON.stringify(p)); }
+function loadClients(){ try{return JSON.parse(localStorage.getItem(LS_CLIENTS))||null;}catch(e){return null;} }
+function saveClients(c){ localStorage.setItem(LS_CLIENTS,JSON.stringify(c)); }
+
+// Demo clients
+const DEFAULT_CLIENTS=[
+  {id:1,name:'Padaria Bella Vista',color:'#6366f1',photo:'',instagram:'',created_at:'2025-01-14'},
+  {id:2,name:'Clínica Saúde Total',color:'#10b981',photo:'',instagram:'',created_at:'2025-03-02'},
+  {id:3,name:'Academia FitLife',color:'#ec4899',photo:'',instagram:'',created_at:'2025-05-10'},
+  {id:4,name:'Restaurante Solar',color:'#f59e0b',photo:'',instagram:'',created_at:'2026-01-05'},
+];
+let clients = loadClients() || DEFAULT_CLIENTS;
+if(!loadClients()) saveClients(clients);
+
+// Demo posts (only if none exist)
+function wDate(dow){ const t=new Date(),d=t.getDay(),s=new Date(t); s.setDate(t.getDate()-d); const r=new Date(s); r.setDate(s.getDate()+dow); return fmt(r); }
+let posts=loadPosts();
+if(!Object.keys(posts).length){
+  [[1,1,'Post cardápio','published'],[1,3,'Reels produto','scheduled'],[1,5,'Post promoção','planned'],
+   [2,0,'Dica de saúde','published'],[2,3,'Post conscientização','planned'],
+   [3,2,'Treino do dia','scheduled'],[4,1,'Almoço especial','published']].forEach(([cid,dow,title,status],i)=>{
+    const ds=wDate(dow); if(!posts[ds]) posts[ds]=[];
+    posts[ds].push({id:i+1,client_id:cid,date:ds,title,status});
+  });
+  savePosts(posts);
+}
+
+function fmt(d){ return d.toISOString().slice(0,10); }
+function toast(m){ const el=document.getElementById('toast'); el.textContent=m; el.classList.add('show'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('show'),2500); }
+function openModal(id){ document.getElementById(id).classList.add('open'); }
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+function igUrl(s){ if(!s) return ''; if(s.startsWith('http')) return s; return 'https://instagram.com/'+s.replace(/^@/,'').split('/')[0]; }
+function hexAlpha(hex,a){ const r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16); return `rgba(${r},${g},${b},${a})`; }
+
+// ── Render ───────────────────────────────
+function render(){
+  const t=new Date(),dow=t.getDay(),s=new Date(t); s.setDate(t.getDate()-dow);
+  const e=new Date(s); e.setDate(s.getDate()+6);
+  const fDate=d=>`${d.getDate()}/${d.getMonth()+1}`;
+  document.getElementById('weekLabel').textContent=`Semana de ${fDate(s)} a ${fDate(e)}/${e.getFullYear()}`;
+
+  const grid=document.getElementById('clientGrid');
+  const todayStr=fmt(new Date());
+  posts=loadPosts();
+
+  if(!clients.length){
+    grid.innerHTML='<div class="empty-state"><div class="empty-icon">👥</div><div class="empty-title">Nenhum cliente ainda</div><div class="empty-text">Adicione seu primeiro cliente para começar a gerenciar postagens.</div><button class="btn btn-primary" onclick="openAddClient()">+ Novo Cliente</button></div>';
+    return;
+  }
+
+  grid.innerHTML=clients.map(c=>{
+    const init=c.name.charAt(0).toUpperCase();
+    const since=new Date(c.created_at);
+    const sinceStr=!isNaN(since)?`Cliente desde ${since.toLocaleDateString('pt-BR',{day:'2-digit',month:'short',year:'numeric'})}`:'';
+
+    // Avatar: photo or letter
+    const avatarHtml = c.photo
+      ? `<img class="client-photo" src="${c.photo}" alt="${c.name}"/>`
+      : `<div class="client-avatar" style="background:${c.color}">${init}</div>`;
+
+    // Name: link to Instagram if set
+    const nameHtml = c.instagram
+      ? `<a class="client-ig-link" href="${igUrl(c.instagram)}" target="_blank" title="Abrir Instagram">${c.name} <span class="ig-arrow">↗</span></a>`
+      : `<span>${c.name}</span>`;
+
+    // Week dots
+    const dots=Array.from({length:7},(_,i)=>{
+      const d=new Date(s); d.setDate(s.getDate()+i);
+      const ds=fmt(d);
+      const dp=(posts[ds]||[]).filter(p=>p.client_id===c.id);
+      const isMarked=dp.some(p=>p.status==='published');
+      const isT=ds===todayStr;
+      return `<div class="week-dot-col"><span class="wd-label">${DS[d.getDay()]}</span>
+        <div class="wd-dot ${isMarked?'marked':''} ${isT?'today':''}" data-c="${c.id}" data-ds="${ds}">${isMarked?'✓':''}</div>
+      </div>`;
+    }).join('');
+
+    // Card accent color
+    const accentBg=hexAlpha(c.color,0.1);
+
+    const hasSync = !!c.sync_url;
+    const syncBadge = hasSync ? `<div class="client-sync-badge" style="font-size: 11px; margin-top: 4px; color: var(--text-3); font-weight: 500;">🔗 ${c.sync_url.toLowerCase().includes('idib') ? 'IDIB' : 'IDECAN'}</div>` : '';
+
+    return `<div class="client-card" id="card-${c.id}" style="--card-accent-bg:${accentBg}">
+      <div class="client-card-header">
+        <div class="client-card-left">
+          ${avatarHtml}
+          <div class="client-info">
+            <div class="client-name">${nameHtml}</div>
+            <div class="client-since">${sinceStr}</div>
+            ${syncBadge}
+          </div>
+        </div>
+        <div class="client-card-actions">
+          ${hasSync ? `<button class="card-action-btn sync-btn" data-sync="${c.id}" title="Sincronizar Datas">🔄</button>` : ''}
+          <button class="card-action-btn" data-edit="${c.id}" title="Editar">✏️</button>
+          <button class="card-action-btn danger" data-del="${c.id}" title="Remover">🗑️</button>
+        </div>
+      </div>
+      <div class="client-card-body">
+        <div class="week-label">Esta semana — clique para marcar</div>
+        <div class="week-dots-row">${dots}</div>
+      </div>
+      <div class="client-card-footer">
+        <a href="preview-client.html?id=${c.id}" class="btn btn-primary" style="background:linear-gradient(135deg,${c.color},${hexAlpha(c.color,0.7)});box-shadow:0 4px 16px ${hexAlpha(c.color,0.35)}">Abrir Calendário</a>
+      </div>
+    </div>`;
+  }).join('');
+
+  // Events
+  grid.querySelectorAll('.wd-dot').forEach(el=>el.addEventListener('click',e=>{
+    e.stopPropagation();
+    const cid=parseInt(el.dataset.c), ds=el.dataset.ds;
+    const dp=(posts[ds]||[]).filter(p=>p.client_id===cid);
+    const isMarked=dp.some(p=>p.status==='published');
+    posts[ds]=(posts[ds]||[]).filter(p=>p.client_id!==cid);
+    if(!isMarked){ posts[ds].push({id:Date.now(),client_id:cid,date:ds,title:'Feito',status:'published'}); toast('✓ Marcado!'); }
+    else toast('↩ Desmarcado');
+    savePosts(posts); render();
+  }));
+  grid.querySelectorAll('[data-sync]').forEach(el=>{
+    el.addEventListener('click', async e=>{
+      e.stopPropagation();
+      el.classList.add('spinning');
+      el.disabled = true;
+      try {
+        const res = await fetch(`api/sync.php?client_id=${el.dataset.sync}`).then(r => r.json());
+        if(res.success) {
+          toast(res.message);
+        } else {
+          toast(`⚠️ ${res.error || 'Erro na sincronização'}`);
+        }
+      } catch (err) {
+        toast('⚠️ O recurso de sincronização requer um servidor PHP ativo.');
+      } finally {
+        el.classList.remove('spinning');
+        el.disabled = false;
+        render();
+      }
+    });
+  });
+  grid.querySelectorAll('[data-edit]').forEach(el=>el.addEventListener('click',()=>openEditClient(parseInt(el.dataset.edit))));
+  grid.querySelectorAll('[data-del]').forEach(el=>el.addEventListener('click',()=>deleteClient(parseInt(el.dataset.del))));
+
+  renderWidget();
+}
+
+// ── Holiday Widget ────────────────────────
+let mcY=new Date().getFullYear(), mcM=new Date().getMonth();
+function renderWidget(){
+  const widget=document.getElementById('holidayWidget');
+  widget.innerHTML=buildMiniCal()+buildHwList();
+  widget.querySelector('#wPrev').addEventListener('click',()=>{if(mcM===0){mcM=11;mcY--;}else mcM--;renderWidget();});
+  widget.querySelector('#wNext').addEventListener('click',()=>{if(mcM===11){mcM=0;mcY++;}else mcM++;renderWidget();});
+}
+function buildMiniCal(){
+  const todayStr=fmt(new Date());
+  const first=new Date(mcY,mcM,1),lastD=new Date(mcY,mcM+1,0),sdow=first.getDay();
+  const cells=[];
+  for(let i=0;i<sdow;i++) cells.push({d:new Date(mcY,mcM,1-(sdow-i)).getDate(),other:true,ds:''});
+  for(let d=1;d<=lastD.getDate();d++){
+    const ds=`${mcY}-${String(mcM+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    cells.push({d,other:false,ds,hol:!!HOLS[ds],today:ds===todayStr});
+  }
+  let trail=1; while(cells.length%7!==0) cells.push({d:trail++,other:true,ds:''});
+  const wds=['D','S','T','Q','Q','S','S'].map(x=>`<div class="mini-cal-wd">${x}</div>`).join('');
+  const cHtml=cells.map(c=>`<div class="mcc ${c.other?'other':''} ${c.today?'today':''} ${c.hol&&!c.other?'is-holiday':''}">${c.d}</div>`).join('');
+  return `<div class="mini-cal"><div class="mini-cal-header"><button class="mini-cal-nav" id="wPrev">‹</button><span class="mini-cal-month">${ML[mcM].slice(0,3).toUpperCase()} ${mcY}</span><button class="mini-cal-nav" id="wNext">›</button></div><div class="mini-cal-weekdays">${wds}</div><div class="mini-cal-grid">${cHtml}</div></div>`;
+}
+function buildHwList(){
+  const todayStr=fmt(new Date());
+  const up=Object.entries(HOLS).filter(([d])=>d>=todayStr).sort(([a],[b])=>a.localeCompare(b)).slice(0,7);
+  if(!up.length) return '';
+  const items=up.map(([ds,name],i)=>{const d=new Date(ds+'T12:00:00');return`<div class="hw-item ${i===0?'upcoming':''}"><span class="hw-item-date">${d.getDate()} ${ML[d.getMonth()].slice(0,3)}</span><span class="hw-item-name">🎉 ${name}</span></div>`;}).join('');
+  return `<div class="hw-list"><div class="hw-title">Próximos Feriados</div>${items}</div>`;
+}
+
+// ── Client CRUD ───────────────────────────
+let editingId=null, selColor='#6366f1', selectedPhoto='';
+
+function syncSwatches(){ document.querySelectorAll('.color-swatch').forEach(el=>el.classList.toggle('active',el.dataset.color===selColor)); }
+
+function updatePhotoPreview(){
+  const img=document.getElementById('photoPreviewImg');
+  const hint=document.getElementById('purHint');
+  if(selectedPhoto){ img.src=selectedPhoto; img.style.display='block'; hint.style.display='none'; }
+  else { img.style.display='none'; hint.style.display=''; }
+}
+
+function openAddClient(){
+  editingId=null; selectedPhoto='';
+  document.getElementById('clientModalTitle').textContent='Novo Cliente';
+  document.getElementById('clientNameInput').value='';
+  document.getElementById('igInput').value='';
+  document.getElementById('clientSyncUrlInput').value='';
+  selColor='#6366f1'; syncSwatches(); updatePhotoPreview();
+  openModal('modalClient');
+  setTimeout(()=>document.getElementById('clientNameInput').focus(),100);
+}
+function openEditClient(id){
+  const c=clients.find(x=>x.id===id); if(!c) return;
+  editingId=id; selectedPhoto=c.photo||'';
+  document.getElementById('clientModalTitle').textContent='Editar Cliente';
+  document.getElementById('clientNameInput').value=c.name;
+  document.getElementById('igInput').value=c.instagram||'';
+  document.getElementById('clientSyncUrlInput').value=c.sync_url||'';
+  selColor=c.color; syncSwatches(); updatePhotoPreview();
+  openModal('modalClient');
+}
+function saveClient(){
+  const name=document.getElementById('clientNameInput').value.trim();
+  const instagram=document.getElementById('igInput').value.trim().replace(/^@/,'');
+  const sync_url=document.getElementById('clientSyncUrlInput').value.trim();
+  if(!name){toast('⚠️ Digite o nome');return;}
+  if(editingId){
+    const c=clients.find(x=>x.id===editingId);
+    Object.assign(c,{name,color:selColor,photo:selectedPhoto,instagram,sync_url});
+    toast('✅ Atualizado!');
+  } else {
+    clients.push({id:Date.now(),name,color:selColor,photo:selectedPhoto,instagram,sync_url,created_at:new Date().toISOString().slice(0,10)});
+    toast('✅ Cliente adicionado!');
+  }
+  saveClients(clients); closeModal('modalClient'); render();
+}
+function deleteClient(id){
+  const c=clients.find(x=>x.id===id);
+  if(!confirm(`Remover "${c?.name}"?`)) return;
+  clients=clients.filter(x=>x.id!==id);
+  saveClients(clients); toast('🗑️ Removido'); render();
+}
+
+// ── Events ────────────────────────────────
+document.getElementById('btnNewClient').addEventListener('click',openAddClient);
+document.getElementById('btnCloseClientModal').addEventListener('click',()=>closeModal('modalClient'));
+document.getElementById('btnCancelClient').addEventListener('click',()=>closeModal('modalClient'));
+document.getElementById('btnSaveClient').addEventListener('click',saveClient);
+document.getElementById('clientNameInput').addEventListener('keydown',e=>{if(e.key==='Enter')saveClient();});
+
+// Photo upload
+const photoInput=document.getElementById('photoInput');
+document.getElementById('photoRing').addEventListener('click',()=>photoInput.click());
+document.getElementById('btnPickPhoto').addEventListener('click',()=>photoInput.click());
+document.getElementById('btnRemovePhoto').addEventListener('click',()=>{selectedPhoto='';updatePhotoPreview();});
+photoInput.addEventListener('change',()=>{
+  const file=photoInput.files[0]; if(!file) return;
+  const reader=new FileReader();
+  reader.onload=e=>{selectedPhoto=e.target.result;updatePhotoPreview();};
+  reader.readAsDataURL(file);
+});
+
+// Color swatches
+document.querySelectorAll('.color-swatch').forEach(el=>el.addEventListener('click',()=>{selColor=el.dataset.color;syncSwatches();}));
+// Close modals on backdrop click
+document.querySelectorAll('.modal-overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o)o.classList.remove('open');}));
+
+render();
+</script>
+</body>
+</html>
